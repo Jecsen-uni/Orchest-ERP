@@ -140,5 +140,6 @@ jobs:
           (cd backend && uvicorn app.main:app --host 127.0.0.1 --port 8000 &)
           (cd backend && arq app.workers.tasks.WorkerSettings &)
           (cd frontend && npx vite preview --host 127.0.0.1 --port 5173 --strictPort &)
-          npx wait-on http://127.0.0.1:8000/health http://127.0.0.1:5173 -t 30000
+          curl --fail --silent --show-error --retry 30 --retry-connrefused --retry-delay 1 --max-time 5 --output /dev/null http://127.0.0.1:8000/health
+          curl --fail --silent --show-error --retry 30 --retry-connrefused --retry-delay 1 --max-time 5 --output /dev/null http://127.0.0.1:5173/
           cd frontend && npx playwright test
