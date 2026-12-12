@@ -21,7 +21,7 @@ class Settings(BaseSettings):
 
     APP_NAME: str = APP_BRAND
     API_V1_PREFIX: str = "/api/v1"
-    ENVIRONMENT: Literal["development", "demo", "company"] = "development"
+    ENVIRONMENT: Literal["development", "demo", "public-demo", "company"] = "development"
 
     DATABASE_URL: str = (
         "postgresql+asyncpg://erp_user:erp_dev_password@localhost:5432/supplychain_erp"
@@ -43,25 +43,33 @@ class Settings(BaseSettings):
     def is_company(self) -> bool:
         return self.ENVIRONMENT == "company"
 
+    @property
+    def is_public_demo(self) -> bool:
+        return self.ENVIRONMENT == "public-demo"
+
+    @property
+    def is_hosted(self) -> bool:
+        return self.is_company or self.is_public_demo
+
     @model_validator(mode="after")
-    def validate_company(self) -> "Settings":
-        if not self.is_company:
+    def validate_hosted(self) -> "Settings":
+        if not self.is_hosted:
             return self
         database = urlsplit(self.DATABASE_URL)
         redis = urlsplit(self.REDIS_URL)
         if database.scheme != "postgresql+asyncpg" or not database.hostname:
-            raise ValueError("Company mode requires an explicit PostgreSQL URL")
+            raise ValueError("Hosted modes require an explicit PostgreSQL URL")
         if redis.scheme not in {"redis", "rediss"} or not redis.hostname:
-            raise ValueError("Company mode requires an explicit Redis URL")
+            raise ValueError("Hosted modes require an explicit Redis URL")
         secrets = [self.SECRET_KEY, database.password or "", redis.password or ""]
         if not all(fullmatch(r"[0-9a-fA-F]{64}", secret) for secret in secrets):
             raise ValueError(
-                "Company signing, database, and Redis secrets must be 64 hex characters"
+                "Hosted signing, database, and Redis secrets must be 64 hex characters"
             )
         if len({secret.lower() for secret in secrets}) != len(secrets):
-            raise ValueError("Company signing, database, and Redis secrets must be distinct")
+            raise ValueError("Hosted signing, database, and Redis secrets must be distinct")
         if "*" in self.CORS_ORIGINS:
-            raise ValueError("Company mode requires explicit origins or same-origin requests")
+            raise ValueError("Hosted modes require explicit origins or same-origin requests")
         return self
 
 

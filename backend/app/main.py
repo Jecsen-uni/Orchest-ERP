@@ -13,15 +13,15 @@ def create_app() -> FastAPI:
         title=settings.APP_NAME,
         version="0.1.0",
         description="Multi-warehouse Supply Chain & Procurement ERP API",
-        docs_url=None if settings.is_company else "/docs",
-        redoc_url=None if settings.is_company else "/redoc",
-        openapi_url=None if settings.is_company else "/openapi.json",
+        docs_url=None if settings.is_hosted else "/docs",
+        redoc_url=None if settings.is_hosted else "/redoc",
+        openapi_url=None if settings.is_hosted else "/openapi.json",
     )
 
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.CORS_ORIGINS,
-        allow_credentials=not settings.is_company,
+        allow_credentials=not settings.is_hosted,
         allow_methods=["*"],
         allow_headers=["*"],
     )

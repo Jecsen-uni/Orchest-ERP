@@ -19,6 +19,7 @@ import { useAuth } from '@/lib/auth'
 import { StatusBadge } from '@/components/shared/StatusBadge'
 import { LoadBoundary } from '@/components/ui/LoadBoundary'
 import { APP_NAME } from '@/lib/branding'
+import { PUBLIC_DEMO_DEPLOYMENT } from '@/lib/deployment'
 import { cn } from '@/lib/utils'
 
 const NAV_ITEMS = [
@@ -39,7 +40,7 @@ export function AppShell() {
   const [mobileOpen, setMobileOpen] = useState(false)
 
   const visibleNavItems = NAV_ITEMS.filter(
-    (item) => (!item.adminOnly || user?.role === 'admin') && (
+    (item) => (!item.adminOnly || (user?.role === 'admin' && !PUBLIC_DEMO_DEPLOYMENT)) && (
       item.to !== '/audit-logs' || canReadGlobalAudit
     ),
   )

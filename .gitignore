@@ -23,6 +23,7 @@ test-results/
 .env.*
 !.env.example
 !.env.company.example
+!.env.public-demo.example
 backups/
 *.dump
 *.pgdump

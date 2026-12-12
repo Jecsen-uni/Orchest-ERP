@@ -47,6 +47,8 @@ Services started:
 The demo binds these ports to loopback and uses a separate `orchest-demo` Compose project and volume.
 The demo runs migrations and seeds the catalog before the API and worker start.
 
+Use the [public demo deployment guide](deploy/public-demo.md) to host a separate synthetic instance over HTTPS.
+
 For company data use the [company deployment and PostgreSQL recovery guide](deploy/README.md).
 
 ### Seeded Demo Accounts (Password: `DemoUser123!`)

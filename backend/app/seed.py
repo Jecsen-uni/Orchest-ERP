@@ -5,7 +5,7 @@ from decimal import Decimal
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.config import get_settings
+from app.core.config import DEMO_ACCOUNT_EMAILS, get_settings
 from app.core.database import async_session_factory
 from app.core.security import hash_password
 from app.models import (
@@ -34,8 +34,13 @@ DEMO_PASSWORD = "DemoUser123!"
 
 
 async def seed_database(db: AsyncSession) -> None:
-    if get_settings().is_company:
+    settings = get_settings()
+    if settings.is_company:
         raise RuntimeError("Demo seeding is disabled in company mode.")
+    if settings.is_public_demo and await db.scalar(
+        select(User.id).where(User.email.not_in(DEMO_ACCOUNT_EMAILS)).limit(1)
+    ):
+        raise RuntimeError("Public demo seeding requires a database reserved for the demo.")
     existing_admin = (
         await db.execute(select(User).where(User.email == "admin@supplychainos.dev"))
     ).scalar_one_or_none()

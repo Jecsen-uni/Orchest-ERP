@@ -32,7 +32,7 @@ router = APIRouter(prefix="/auth", tags=["Auth & Users"])
 
 @router.post("/register", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
 async def register(payload: RegisterRequest, db: AsyncSession = Depends(get_db)) -> User:
-    if get_settings().is_company:
+    if get_settings().is_hosted:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
     return await create_account(
         db, payload, role=UserRole.VIEWER, actor=None, action="USER_REGISTERED"
@@ -95,11 +95,18 @@ async def list_users(
     db: AsyncSession = Depends(get_db),
     _: User = Depends(require_roles(UserRole.ADMIN)),
 ) -> list[User]:
+    _require_team_management()
     result = await db.execute(select(User).order_by(User.created_at.desc()))
     return list(result.scalars().all())
 
 
+def _require_team_management() -> None:
+    if get_settings().is_public_demo:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+
+
 async def _lock_admin_change(db: AsyncSession, actor: User) -> None:
+    _require_team_management()
     if get_settings().is_company:
         await lock_account_changes(db)
         await db.refresh(actor)

@@ -5,14 +5,15 @@ import { Button, Card, ErrorBanner, FieldLabel, Input } from '@/components/ui/Pr
 import { ApiError } from '@/lib/api'
 import { useAuth } from '@/lib/auth'
 import { APP_NAME } from '@/lib/branding'
+import { COMPANY_DEPLOYMENT, PUBLIC_DEMO_DEPLOYMENT } from '@/lib/deployment'
 
-const demo = import.meta.env.VITE_DEPLOYMENT === 'company' ? null : {
+const demo = COMPANY_DEPLOYMENT ? null : {
   password: 'DemoUser123!',
   accounts: [
   {
     role: 'Admin',
     email: 'admin@supplychainos.dev',
-    desc: 'Full system access, approvals & user roles',
+    desc: PUBLIC_DEMO_DEPLOYMENT ? 'Inventory, approvals & audit history' : 'Full system access, approvals & user roles',
     badge: 'bg-purple-50 text-purple-700 border-purple-200',
   },
   {
@@ -113,12 +114,12 @@ export function LoginPage() {
         {demo && <Card className="bg-slate-50/95 p-8">
           <div className="flex items-center gap-2 text-sm font-semibold text-slate-800">
             <Shield className="h-4 w-4 text-blue-600" />
-            1-Click Demo Role Access (RBAC)
+            One-click demo sign-in
           </div>
           <p className="mt-1 text-xs text-slate-500">
-            Explore role-based permissions immediately using seeded demo accounts (password:{' '}
-            <code className="rounded bg-slate-200 px-1 py-0.5 text-slate-800">{demo.password}</code>
-            ).
+            {PUBLIC_DEMO_DEPLOYMENT
+              ? 'Choose a role to explore the shared demo. Use sample data only.'
+              : <>Explore the app with a demo account. Password: <code className="rounded bg-slate-200 px-1 py-0.5 text-slate-800">{demo.password}</code></>}
           </p>
 
           <div className="mt-4 space-y-2.5">

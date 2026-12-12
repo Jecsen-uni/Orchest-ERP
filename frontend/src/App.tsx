@@ -6,6 +6,7 @@ import { ResumeSessionDialog } from '@/components/layout/ResumeSessionDialog'
 import { Button, ErrorBanner } from '@/components/ui/Primitives'
 import { ApiError } from '@/lib/api'
 import { AuthProvider, useAuth } from '@/lib/auth'
+import { PUBLIC_DEMO_DEPLOYMENT } from '@/lib/deployment'
 import { LoginPage } from '@/pages/LoginPage'
 
 const AuditLogsPage = lazy(() => import('@/pages/AuditLogsPage').then((page) => ({ default: page.AuditLogsPage })))
@@ -87,7 +88,7 @@ export function App() {
               <Route path="suppliers" element={<SuppliersPage />} />
               <Route path="warehouses" element={<WarehousesPage />} />
               <Route path="audit-logs" element={<AuditLogsPage />} />
-              <Route path="users" element={<UsersPage />} />
+              {!PUBLIC_DEMO_DEPLOYMENT && <Route path="users" element={<UsersPage />} />}
             </Route>
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>

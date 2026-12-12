@@ -2,6 +2,7 @@ import pytest
 from pydantic import ValidationError
 
 from app.core.config import Settings, get_settings
+from app.seed import DEMO_PASSWORD, seed_database
 
 
 @pytest.fixture
@@ -9,23 +10,64 @@ def company_mode(monkeypatch):
     monkeypatch.setattr(get_settings(), "ENVIRONMENT", "company")
 
 
-def test_company_requires_explicit_distinct_secrets(monkeypatch):
+@pytest.mark.parametrize("mode", ["company", "public-demo"])
+def test_hosted_modes_require_explicit_distinct_secrets(monkeypatch, mode):
     for key in ("SECRET_KEY", "DATABASE_URL", "REDIS_URL", "CORS_ORIGINS"):
         monkeypatch.delenv(key, raising=False)
-    company = {"ENVIRONMENT": "company", "CORS_ORIGINS": []}
+    config = {"ENVIRONMENT": mode, "CORS_ORIGINS": []}
     with pytest.raises(ValidationError, match="64 hex characters"):
-        Settings(_env_file=None, **company)
+        Settings(_env_file=None, **config)
 
-    company.update(
+    config.update(
         SECRET_KEY="a1" * 32,
         DATABASE_URL="postgresql+asyncpg://orchest_app:" + "b2" * 32 + "@postgres/orchest",
         REDIS_URL="redis://:" + "c3" * 32 + "@redis/0",
     )
-    assert Settings(_env_file=None, **company).is_company
+    assert Settings(_env_file=None, **config).is_hosted
     with pytest.raises(ValidationError, match="distinct"):
-        Settings(_env_file=None, **(company | {"SECRET_KEY": "b2" * 32}))
+        Settings(_env_file=None, **(config | {"SECRET_KEY": "b2" * 32}))
     with pytest.raises(ValidationError, match="explicit origins"):
-        Settings(_env_file=None, **(company | {"CORS_ORIGINS": ["*"]}))
+        Settings(_env_file=None, **(config | {"CORS_ORIGINS": ["*"]}))
+
+
+@pytest.mark.asyncio
+async def test_public_demo_keeps_sign_in_and_protects_accounts(client, db_session, monkeypatch):
+    monkeypatch.setattr(get_settings(), "ENVIRONMENT", "public-demo")
+    await seed_database(db_session)
+    admin_login = await client.post(
+        "/auth/login", json={"email": "admin@supplychainos.dev", "password": DEMO_PASSWORD}
+    )
+    assert admin_login.status_code == 200
+    headers = {"Authorization": "Bearer " + admin_login.json()["access_token"]}
+    admin = (await client.get("/auth/me", headers=headers)).json()
+    new_account = {
+        "email": "demo-visitor@example.com",
+        "password": "ExamplePasswordOnly!",
+        "full_name": "Demo Visitor",
+    }
+    assert (await client.post("/auth/register", json=new_account)).status_code == 404
+    assert (await client.get("/auth/users", headers=headers)).status_code == 404
+    assert (await client.post("/auth/users", json=new_account, headers=headers)).status_code == 404
+    assert (
+        await client.patch(
+            f"/auth/users/{admin['id']}",
+            headers=headers,
+            json={"role": "viewer", "is_active": False},
+        )
+    ).status_code == 404
+    assert (await client.get("/auth/me", headers=headers)).json()["role"] == "admin"
+    for role in ("procurement", "warehouse"):
+        login = await client.post(
+            "/auth/login", json={"email": f"{role}@supplychainos.dev", "password": DEMO_PASSWORD}
+        )
+        assert login.status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_public_demo_refuses_a_database_with_staff(db_session, users, monkeypatch):
+    monkeypatch.setattr(get_settings(), "ENVIRONMENT", "public-demo")
+    with pytest.raises(RuntimeError, match="reserved for the demo"):
+        await seed_database(db_session)
 
 
 @pytest.mark.asyncio

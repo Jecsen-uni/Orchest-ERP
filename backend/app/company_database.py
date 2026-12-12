@@ -10,19 +10,21 @@ from app.models.user import User
 
 
 async def provision_runtime_role() -> None:
-    if not get_settings().is_company:
-        raise RuntimeError("Database role provisioning requires company mode.")
+    settings = get_settings()
+    if not settings.is_hosted:
+        raise RuntimeError("Database role provisioning requires a hosted deployment mode.")
     password = os.getenv("ORCHEST_APP_DB_PASSWORD", "")
     owner_password = engine.url.password or ""
     if not fullmatch(r"[0-9a-fA-F]{64}", password) or password.lower() == owner_password.lower():
         raise RuntimeError("Set distinct 64-character hex owner and runtime database passwords.")
 
     async with engine.begin() as conn:
-        demo_account = await conn.scalar(
-            select(User.id).where(User.email.in_(DEMO_ACCOUNT_EMAILS)).limit(1)
-        )
-        if demo_account:
-            raise RuntimeError("Company startup refused a database containing demo accounts.")
+        if settings.is_company:
+            demo_account = await conn.scalar(
+                select(User.id).where(User.email.in_(DEMO_ACCOUNT_EMAILS)).limit(1)
+            )
+            if demo_account:
+                raise RuntimeError("Company startup refused a database containing demo accounts.")
         exists = await conn.scalar(text("SELECT 1 FROM pg_roles WHERE rolname = 'orchest_app'"))
         if not exists:
             await conn.execute(text("CREATE ROLE orchest_app"))
