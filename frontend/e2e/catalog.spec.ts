@@ -1,0 +1,92 @@
+import { expect, test } from '@playwright/test'
+import { chooseCatalogRecord, pickerTrigger } from './catalog-picker'
+
+const apiBase = process.env.E2E_API_URL ?? process.env.VITE_API_URL ?? 'http://localhost:8000/api/v1'
+
+test('buyers find a SKU beyond the first 100 and costs sort across catalog pages', async ({ page }) => {
+  test.setTimeout(60_000)
+  await page.goto('/login')
+  await page.getByRole('button', { name: /Procurement/i }).click()
+  await expect(page.getByRole('heading', { name: 'Operations Overview' })).toBeVisible()
+  const token = await page.evaluate(() => localStorage.getItem('erp_access_token'))
+  const headers = { Authorization: 'Bearer ' + token }
+  const prefix = 'ZZ-P1-' + Date.now()
+  const sku = (number: number) => prefix + '-' + String(number).padStart(3, '0')
+  const numbers = Array.from({ length: 102 }, (_, index) => index + 1)
+  for (let index = 0; index < numbers.length; index += 12) {
+    await Promise.all(numbers.slice(index, index + 12).map(async (number) => {
+      const created = await page.request.post(apiBase + '/products', {
+        headers,
+        data: { sku: sku(number), name: 'Picker sample ' + number, category: 'Search test', unit_cost: number },
+      })
+      expect(created.status(), await created.text()).toBe(201)
+    }))
+  }
+  const firstHundred = await page.request.get(apiBase + '/products?page_size=100', { headers })
+  expect((await firstHundred.json()).items.some((product: { sku: string }) => product.sku === sku(102)))
+    .toBe(false)
+
+  await page.getByRole('link', { name: 'Purchase Orders', exact: true }).click()
+  await page.getByRole('button', { name: 'New Purchase Order' }).click()
+  const draft = page.getByRole('dialog', { name: 'Create purchase order' })
+  await chooseCatalogRecord(draft, 'Supplier', 'Apex MicroSystems Supply')
+  await chooseCatalogRecord(draft, 'Destination warehouse', 'WH-NYC — Newark East Hub')
+  const productPicker = pickerTrigger(draft, 'Product')
+  await productPicker.click()
+  const search = draft.getByRole('searchbox', { name: 'Search products' })
+  const results = draft.getByRole('list', { name: 'Product results' })
+  await search.fill(prefix)
+  await expect(results.getByRole('button', { name: /Picker sample 1$/ })).toBeVisible()
+  await draft.getByRole('button', { name: 'Next results' }).click()
+  await expect(results.getByRole('button', { name: /Picker sample 13$/ })).toBeVisible()
+  await search.fill(sku(102))
+  await results.getByRole('button', { name: sku(102) + ' — Picker sample 102', exact: true }).click()
+  await expect(productPicker).toContainText(sku(102))
+  await expect(productPicker).toBeFocused()
+  await draft.getByLabel(/Quantity/).fill('3')
+  await draft.getByLabel(/Unit cost/).fill('102')
+  await draft.getByRole('button', { name: 'Create draft PO' }).click()
+  const detail = page.getByRole('dialog', { name: /Purchase Order PO-/ })
+  await expect(detail.getByText(sku(102), { exact: true })).toBeVisible()
+  await page.reload()
+  await expect(detail.getByText(sku(102), { exact: true })).toBeVisible()
+  await detail.getByRole('button', { name: 'Close modal' }).click()
+
+  const poTotal = page.getByRole('columnheader', { name: 'Total', exact: true })
+  await poTotal.getByRole('button').click()
+  await expect(page).toHaveURL(/sort=total_amount/)
+  await page.reload()
+  await expect(poTotal).toHaveAttribute('aria-sort', 'ascending')
+
+  await page.getByRole('link', { name: /Products/ }).click()
+  await page.getByPlaceholder('Search SKU, name, or category...').fill(prefix)
+  const rows = page.locator('tbody tr')
+  await expect(rows.first()).toContainText(sku(1))
+  await page.getByRole('button', { name: 'Next' }).click()
+  await expect(rows.first()).toContainText(sku(21))
+  const unitCost = page.getByRole('columnheader', { name: 'Unit Cost' })
+  await unitCost.getByRole('button').click()
+  await expect(rows.first()).toContainText(sku(1))
+  await expect(unitCost).toHaveAttribute('aria-sort', 'ascending')
+  await unitCost.getByRole('button').click()
+  await expect(unitCost).toHaveAttribute('aria-sort', 'descending')
+  await expect(rows.first()).toContainText(sku(102))
+  await expect(rows.last()).toContainText(sku(83))
+  await page.getByRole('button', { name: 'Next' }).click()
+  await expect(rows.first()).toContainText(sku(82))
+
+  await page.getByRole('link', { name: 'Sales Orders' }).click()
+  await page.getByRole('button', { name: 'New Sales Order' }).click()
+  const salesDraft = page.getByRole('dialog', { name: 'Create Sales Order' })
+  await chooseCatalogRecord(salesDraft, 'Fulfillment warehouse', 'WH-NYC — Newark East Hub')
+  await pickerTrigger(salesDraft, 'Product').click()
+  await salesDraft.getByRole('searchbox', { name: 'Search products' }).fill(sku(102))
+  await salesDraft.getByRole('list', { name: 'Product results' })
+    .getByRole('button', { name: sku(102) + ' — Picker sample 102', exact: true }).click()
+  await expect(salesDraft.getByLabel(/Unit price/)).toHaveValue('137.70')
+  await salesDraft.getByPlaceholder('Acme Cloud Corp').fill('Catalog test customer')
+  await salesDraft.getByRole('button', { name: 'Create Draft SO' }).click()
+  const salesDetail = page.getByRole('dialog', { name: /Sales Order SO-/ })
+  await expect(salesDetail.getByText(sku(102), { exact: true })).toBeVisible()
+  await expect(page).toHaveURL(/sales-orders\?order=/)
+})

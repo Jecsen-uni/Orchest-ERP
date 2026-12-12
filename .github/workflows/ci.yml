@@ -1,0 +1,144 @@
+name: Orchest ERP CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+jobs:
+  backend-test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: erp_user
+          POSTGRES_PASSWORD: erp_dev_password
+          POSTGRES_DB: supplychain_erp_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install backend dependencies
+        working-directory: backend
+        run: pip install -e ".[dev]"
+
+      - name: Lint with Ruff
+        working-directory: backend
+        run: ruff check app tests
+
+      - name: Run Alembic migrations
+        working-directory: backend
+        env:
+          DATABASE_URL: postgresql+asyncpg://erp_user:erp_dev_password@localhost:5432/supplychain_erp_test
+        run: alembic upgrade head
+
+      - name: Run pytest integration & concurrency suite against PostgreSQL
+        working-directory: backend
+        env:
+          TEST_DATABASE_URL: postgresql+asyncpg://erp_user:erp_dev_password@localhost:5432/supplychain_erp_test
+        run: pytest -v
+
+  frontend-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Lint frontend
+        working-directory: frontend
+        run: npm run lint
+
+      - name: Typecheck & production build
+        working-directory: frontend
+        run: npm run build
+
+  e2e-test:
+    runs-on: ubuntu-latest
+    needs: [backend-test, frontend-check]
+    services:
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 5
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: erp_user
+          POSTGRES_PASSWORD: erp_dev_password
+          POSTGRES_DB: supplychain_erp_e2e
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install backend & migrate/seed PostgreSQL
+        working-directory: backend
+        env:
+          DATABASE_URL: postgresql+asyncpg://erp_user:erp_dev_password@localhost:5432/supplychain_erp_e2e
+        run: |
+          pip install -e ".[dev]"
+          alembic upgrade head
+          python -m app.seed
+
+      - name: Install frontend & Playwright Chromium
+        working-directory: frontend
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+
+      - name: Run Playwright end-to-end suite
+        env:
+          DATABASE_URL: postgresql+asyncpg://erp_user:erp_dev_password@localhost:5432/supplychain_erp_e2e
+          REDIS_URL: redis://127.0.0.1:6379/0
+          VITE_API_URL: http://127.0.0.1:8000/api/v1
+          E2E_BASE_URL: http://127.0.0.1:5173
+        run: |
+          (cd frontend && npm run build)
+          (cd backend && uvicorn app.main:app --host 127.0.0.1 --port 8000 &)
+          (cd backend && arq app.workers.tasks.WorkerSettings &)
+          (cd frontend && npx vite preview --host 127.0.0.1 --port 5173 --strictPort &)
+          npx wait-on http://127.0.0.1:8000/health http://127.0.0.1:5173 -t 30000
+          cd frontend && npx playwright test

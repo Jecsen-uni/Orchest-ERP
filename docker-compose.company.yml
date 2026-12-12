@@ -1,0 +1,98 @@
+name: orchest-company
+
+x-backend: &backend
+  build: ./backend
+  networks: [data]
+
+x-company-env: &company-env
+  ENVIRONMENT: company
+  SECRET_KEY: ${ORCHEST_SECRET_KEY:?Set ORCHEST_SECRET_KEY}
+  REDIS_URL: redis://:${ORCHEST_REDIS_PASSWORD:?Set ORCHEST_REDIS_PASSWORD}@redis:6379/0
+  CORS_ORIGINS: '[]'
+
+x-runtime-env: &runtime-env
+  <<: *company-env
+  DATABASE_URL: postgresql+asyncpg://orchest_app:${ORCHEST_APP_DB_PASSWORD:?Set ORCHEST_APP_DB_PASSWORD}@postgres:5432/orchest
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: orchest_owner
+      POSTGRES_PASSWORD: ${ORCHEST_OWNER_DB_PASSWORD:?Set ORCHEST_OWNER_DB_PASSWORD}
+      POSTGRES_DB: orchest
+    volumes:
+      - company_postgres_data:/var/lib/postgresql/data
+    networks: [data]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "orchest_owner", "-d", "orchest"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+
+  redis:
+    image: redis:7-alpine
+    environment:
+      REDIS_PASSWORD: ${ORCHEST_REDIS_PASSWORD:?Set ORCHEST_REDIS_PASSWORD}
+    command: ["sh", "-ec", "exec redis-server --requirepass \"$$REDIS_PASSWORD\""]
+    networks: [data]
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping | grep -qx PONG"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+
+  migrate:
+    <<: *backend
+    environment:
+      <<: *company-env
+      DATABASE_URL: postgresql+asyncpg://orchest_owner:${ORCHEST_OWNER_DB_PASSWORD:?Set ORCHEST_OWNER_DB_PASSWORD}@postgres:5432/orchest
+      ORCHEST_APP_DB_PASSWORD: ${ORCHEST_APP_DB_PASSWORD:?Set ORCHEST_APP_DB_PASSWORD}
+    command: ["sh", "-ec", "alembic upgrade head && python -m app.company_database"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    <<: *backend
+    environment: *runtime-env
+    networks: [data, web]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  worker:
+    <<: *backend
+    restart: unless-stopped
+    environment: *runtime-env
+    command: ["arq", "app.workers.tasks.WorkerSettings"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
+  web:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.company
+    networks: [web]
+    ports:
+      - "127.0.0.1:${ORCHEST_HTTP_PORT:-8080}:8080"
+    depends_on:
+      api:
+        condition: service_healthy
+        restart: true
+
+networks:
+  data:
+    internal: true
+  web: {}
+
+volumes:
+  company_postgres_data:
