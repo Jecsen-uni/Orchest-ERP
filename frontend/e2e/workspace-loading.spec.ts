@@ -13,7 +13,7 @@ test('sign-in loads page code on navigation and defers the stock chart on a phon
 
   await page.goto('/login')
   await expect(page).toHaveTitle(/Orchest ERP/)
-  await expect(page.getByRole('heading', { name: 'Orchest ERP', exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Sign in', exact: true })).toBeVisible()
   expect(loaded('DashboardPage')).toBe(false)
   expect(loaded('PurchaseOrdersPage')).toBe(false)
   expect(loaded('StockMovementChart')).toBe(false)
